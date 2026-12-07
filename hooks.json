@@ -1,0 +1,30 @@
+{
+  "cc-compat": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/claude_compat.py session-start",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file|view_file|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/claude_compat.py post-tool-use",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/claude_compat.py pre-invocation",
+        "timeout": 10
+      }
+    ]
+  }
+}

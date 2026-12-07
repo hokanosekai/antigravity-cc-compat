@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "antigravity-cc-compat"
 version = "0.1.0"
 description = "Antigravity plugin bridging Claude Code CLAUDE.md and .claude/rules/**/*.md with lazy path-gated loading"
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []

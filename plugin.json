@@ -1,0 +1,13 @@
+{
+  "name": "cc-compat",
+  "displayName": "Claude Code Compatibility (cc-compat)",
+  "version": "0.1.0",
+  "description": "Automatically loads Claude Code CLAUDE.md files and lazy path-gated .claude/rules/**/*.md instructions in Antigravity.",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/hokanosekai/antigravity-cc-compat",
+  "suggestedPrompts": [
+    "Inspect which Claude Code instructions and path-gated rules are active in this workspace",
+    "Check which .claude/rules/ files apply to a specific file path in this repository",
+    "Summarize the Claude Code rules and @imports discovered for this project"
+  ]
+}
