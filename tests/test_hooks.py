@@ -384,3 +384,135 @@ def test_inspect_workspace_summary_and_cli(tmp_path, monkeypatch):
     assert rc == 0
     cli_data = json.loads(out.getvalue())
     assert cli_data["matched_for_path"] == []
+
+
+def test_post_tool_use_uses_cwd_for_relative_paths_after_init(tmp_path):
+    git_root = tmp_path / "monorepo"
+    (git_root / ".git").mkdir(parents=True)
+    (git_root / ".claude" / "rules").mkdir(parents=True)
+    sub_pkg = git_root / "packages" / "api"
+    (sub_pkg / "src").mkdir(parents=True)
+    (sub_pkg / "src" / "handler.py").write_text("pass\n", encoding="utf-8")
+
+    (git_root / ".claude" / "rules" / "api.md").write_text(
+        "---\npaths: [packages/api/**]\n---\nEnforce API schema.\n",
+        encoding="utf-8",
+    )
+
+    cfg = _make_config(tmp_path)
+    conv_id = "conv-post-cwd"
+
+    handle_session_start(
+        {"conversationId": conv_id, "cwd": str(sub_pkg), "workspacePaths": [str(sub_pkg)]},
+        cfg,
+    )
+
+    # Relative tool path resolved against cwd must match git_root-scoped pattern.
+    handle_post_tool_use(
+        {
+            "conversationId": conv_id,
+            "cwd": str(sub_pkg),
+            "toolCall": {"name": "read_file", "args": {"Path": "src/handler.py"}},
+        },
+        cfg,
+    )
+
+    pre_resp = handle_pre_invocation(
+        {
+            "conversationId": conv_id,
+            "cwd": str(sub_pkg),
+            "workspacePaths": [str(sub_pkg)],
+            "lastUserInput": "continue",
+        },
+        cfg,
+    )
+    assert "Enforce API schema." in _extract_message(pre_resp)
+
+
+def test_frontmatter_stripped_before_import_expansion_and_symlinked_global_rules(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".claude" / "rules").mkdir(parents=True)
+
+    (repo / ".claude" / "rules" / "snippet.md").write_text(
+        "Imported body line.\n",
+        encoding="utf-8",
+    )
+    # @token inside YAML description must not be expanded or break frontmatter.
+    (repo / ".claude" / "rules" / "guarded.md").write_text(
+        "---\ndescription: Check @missing/doc.md and @snippet.md\n---\n"
+        "Body follows:\n@snippet.md\n",
+        encoding="utf-8",
+    )
+
+    # Symlinked global ~/.claude/rules -> dotfiles/claude_rules allows relative @imports.
+    dotfiles = tmp_path / "dotfiles" / "claude_rules"
+    (dotfiles / "helpers").mkdir(parents=True)
+    (dotfiles / "helpers" / "shared.md").write_text("Shared global helper.\n", encoding="utf-8")
+    (dotfiles / "global.md").write_text(
+        "---\ndescription: Global @not_a_real_import.md\n---\n"
+        "Global body:\n@./helpers/shared.md\n@../../escape.txt\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "escape.txt").write_text("ESCAPED\n", encoding="utf-8")
+
+    global_dir = tmp_path / "home_claude"
+    global_dir.mkdir()
+    (global_dir / "rules").symlink_to(dotfiles)
+
+    cfg = Config(
+        enabled=True,
+        include_global=True,
+        claude_dir=global_dir,
+        exclude_rules=("snippet.md", "helpers/**"),
+        max_file_bytes=24000,
+        max_inject_bytes=48000,
+        state_dir=tmp_path / "state",
+    )
+    resp = handle_session_start(
+        {"conversationId": "conv-fm-global", "cwd": str(repo), "workspacePaths": [str(repo)]},
+        cfg,
+    )
+    msg = _extract_message(resp)
+    assert "Imported body line." in msg
+    assert "[missing import:" not in msg
+    assert "Shared global helper." in msg
+    assert "ESCAPED" not in msg
+    assert "[skipped out-of-scope import: ../../escape.txt]" in msg
+
+
+def test_empty_claude_md_without_gated_rules_returns_empty_dict(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".claude" / "rules").mkdir(parents=True)
+    (repo / "CLAUDE.md").write_text("   \n\n", encoding="utf-8")
+    (repo / ".claude" / "rules" / "blank.md").write_text(
+        "---\ndescription: Empty body\n---\n\n",
+        encoding="utf-8",
+    )
+
+    cfg = _make_config(tmp_path)
+    resp = handle_session_start(
+        {"conversationId": "conv-blank", "cwd": str(repo), "workspacePaths": [str(repo)]},
+        cfg,
+    )
+    assert resp == {}
+
+
+def test_inspect_survives_malformed_glob_pattern(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".claude" / "rules").mkdir(parents=True)
+    (repo / ".claude" / "rules" / "bad.md").write_text(
+        "---\npaths: [\"[z-a]\"]\n---\nBad glob.\n",
+        encoding="utf-8",
+    )
+    (repo / ".claude" / "rules" / "good.md").write_text(
+        "---\npaths: [\"*.py\"]\n---\nGood glob.\n",
+        encoding="utf-8",
+    )
+
+    cfg = _make_config(tmp_path)
+    summary = inspect_workspace(str(repo), "src/app.py", cfg)
+    assert len(summary["gated"]) == 2
+    assert [r["display_path"] for r in summary["matched_for_path"]] == [".claude/rules/good.md"]

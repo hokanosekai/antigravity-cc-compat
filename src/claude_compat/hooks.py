@@ -14,7 +14,7 @@ from .config import Config, load_config
 from .discovery import DiscoveredRule, DiscoveryResult, discover_workspace
 from .frontmatter import parse_frontmatter
 from .globmatch import matches_patterns
-from .imports import expand_imports
+from .imports import expand_imports, expand_imports_text
 from .state import ConversationState, StateStore
 
 _TOOL_ARG_KEYS = ("Path", "TargetFile", "AbsolutePath", "path", "file_path", "files")
@@ -122,17 +122,51 @@ def _truncate_utf8_lines(text: str, max_bytes: int, display_path: str) -> str:
     return f"{clipped}{full_notice}"
 
 
+def _resolve_allowed_root(rule: DiscoveredRule, config: Config) -> Path:
+    if rule.scope_root:
+        return Path(rule.scope_root)
+    claude_dir = config.claude_dir.expanduser()
+    if rule.kind == "global_rule":
+        try:
+            claude_root = claude_dir.resolve()
+            rules_resolved = (claude_dir / "rules").resolve()
+            rule_resolved = Path(rule.path).resolve()
+            if (
+                not rules_resolved.is_relative_to(claude_root)
+                and rule_resolved.is_relative_to(rules_resolved)
+            ):
+                return rules_resolved
+        except OSError:
+            pass
+    return claude_dir
+
+
 def _render_rule_body(rule: DiscoveredRule, config: Config) -> str:
     rule_path = Path(rule.path)
-    allowed_root = Path(rule.scope_root) if rule.scope_root else config.claude_dir
+    allowed_root = _resolve_allowed_root(rule, config)
+    if rule.kind in ("rule", "global_rule"):
+        try:
+            raw = rule_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        body = parse_frontmatter(raw).body
+        if not body.strip():
+            return ""
+        expanded = expand_imports_text(
+            body,
+            base_dir=rule_path.parent,
+            allowed_root=allowed_root,
+            claude_dir=config.claude_dir,
+            include_global=config.include_global,
+            source_path=rule_path,
+        )
+        return expanded.strip()
     expanded = expand_imports(
         rule_path,
         allowed_root=allowed_root,
         claude_dir=config.claude_dir,
         include_global=config.include_global,
     )
-    if rule.kind in ("rule", "global_rule"):
-        return parse_frontmatter(expanded).body.strip()
     return expanded.strip()
 
 
@@ -195,6 +229,9 @@ def _pack_initial_payload(
             injected_paths.append(rule.path)
         else:
             pointer_lines.append(f"- {rule.display_path} [over budget — use read_file]")
+
+    if not section_blocks and not pointer_lines and not index_block:
+        return ("", injected_paths)
 
     parts = [header, *section_blocks]
     if pointer_lines:
@@ -387,7 +424,7 @@ def handle_session_start(payload: dict[str, Any], config: Config) -> dict[str, A
 
     store.update(conv_id, _mutate)
 
-    if not discovery.unconditional and not discovery.gated:
+    if not message:
         return {}
     return _inject_response(message)
 
@@ -402,11 +439,12 @@ def handle_post_tool_use(payload: dict[str, Any], config: Config) -> dict[str, A
         return {}
 
     conv_id = _conv_id_from(payload)
+    cwd = _cwd_from(payload)
     store = StateStore(config.state_dir)
 
     def _mutate(state: ConversationState) -> None:
         if state.initialized:
-            _queue_matching_rules(state, paths, cwd=None)
+            _queue_matching_rules(state, paths, cwd=cwd)
         else:
             for path in paths:
                 if len(state.pending_paths) >= _MAX_PENDING_PATHS:

@@ -136,7 +136,10 @@ def _single_glob_to_regex(pattern: str) -> re.Pattern[str] | None:
             i += 1
 
     parts.append(r"\Z")
-    return re.compile("".join(parts))
+    try:
+        return re.compile("".join(parts))
+    except re.error:
+        return None
 
 
 @lru_cache(maxsize=512)
@@ -162,13 +165,8 @@ def _normalize_path(path: str | None, *, strip_dot_slash: bool) -> str | None:
     return norm or None
 
 
-def matches_patterns(
-    rel_path: str | None,
-    abs_path: str | None,
-    patterns: Sequence[str],
-    scope_root: Path | None,
-) -> bool:
-    """Evaluate ordered glob patterns (with ``!`` negation, last-match-wins)."""
+def parse_patterns(patterns: Sequence[str]) -> list[tuple[bool, str]]:
+    """Parse ordered glob patterns into ``(is_negated, body)`` pairs."""
     parsed: list[tuple[bool, str]] = []
     for raw in patterns:
         cleaned = raw.strip()
@@ -180,31 +178,63 @@ def matches_patterns(
                 parsed.append((True, body))
         else:
             parsed.append((False, cleaned))
+    return parsed
 
+
+def _match_candidates(
+    norm_rel: str | None,
+    norm_abs: str | None,
+    body: str,
+    scope_root: Path | None,
+) -> list[str]:
+    if scope_root is None:
+        return [p for p in (norm_rel, norm_abs) if p is not None]
+    cands: list[str] = []
+    if norm_rel is not None:
+        cands.append(norm_rel)
+    if norm_abs is not None and (body.startswith("**/") or body.startswith("/")):
+        cands.append(norm_abs)
+    return cands
+
+
+def matches_single_glob(
+    rel_path: str | None,
+    abs_path: str | None,
+    body: str,
+    scope_root: Path | None,
+) -> bool:
+    """Match one positive glob body (without ``!`` handling) against path candidates."""
+    norm_rel = _normalize_path(rel_path, strip_dot_slash=True)
+    norm_abs = _normalize_path(abs_path, strip_dot_slash=False)
+    candidates = _match_candidates(norm_rel, norm_abs, body, scope_root)
+    if not candidates:
+        return False
+    regexes = compile_glob(body)
+    return any(rx.match(cand) for rx in regexes for cand in candidates)
+
+
+def matches_patterns(
+    rel_path: str | None,
+    abs_path: str | None,
+    patterns: Sequence[str],
+    scope_root: Path | None,
+) -> bool:
+    """Evaluate ordered glob patterns (with ``!`` negation, last-match-wins)."""
+    parsed = parse_patterns(patterns)
     if not parsed:
         return False
 
     norm_rel = _normalize_path(rel_path, strip_dot_slash=True)
     norm_abs = _normalize_path(abs_path, strip_dot_slash=False)
 
-    def _candidates_for(body: str) -> list[str]:
-        if scope_root is None:
-            return [p for p in (norm_rel, norm_abs) if p is not None]
-        cands: list[str] = []
-        if norm_rel is not None:
-            cands.append(norm_rel)
-        if norm_abs is not None and (body.startswith("**/") or body.startswith("/")):
-            cands.append(norm_abs)
-        return cands
-
-    if all(not _candidates_for(body) for _, body in parsed):
+    if all(not _match_candidates(norm_rel, norm_abs, body, scope_root) for _, body in parsed):
         return False
 
     has_positive = any(not is_neg for is_neg, _ in parsed)
     matched = not has_positive
 
     for is_neg, body in parsed:
-        candidates = _candidates_for(body)
+        candidates = _match_candidates(norm_rel, norm_abs, body, scope_root)
         if not candidates:
             continue
         regexes = compile_glob(body)

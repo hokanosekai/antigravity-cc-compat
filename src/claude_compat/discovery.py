@@ -11,7 +11,7 @@ from typing import Any
 
 from .config import Config
 from .frontmatter import parse_frontmatter
-from .globmatch import matches_patterns
+from .globmatch import matches_patterns, matches_single_glob, parse_patterns
 
 MAX_NESTED_DEPTH = 6
 
@@ -185,11 +185,22 @@ def _is_excluded(
 ) -> bool:
     if not exclude_rules:
         return False
-    if rel_to_rules is not None:
-        uses_claude_prefix = any(".claude/" in pat.replace("\\", "/") for pat in exclude_rules)
-        rel = rel_to_scope if uses_claude_prefix else rel_to_rules
-        return matches_patterns(rel, abs_path, exclude_rules, scope_root=None)
-    return matches_patterns(rel_to_scope, abs_path, exclude_rules, scope_root=None)
+    if rel_to_rules is None:
+        return matches_patterns(rel_to_scope, abs_path, exclude_rules, scope_root=None)
+
+    parsed = parse_patterns(exclude_rules)
+    if not parsed:
+        return False
+
+    matched = not any(not is_neg for is_neg, _ in parsed)
+    for is_neg, body in parsed:
+        norm_body = body.replace("\\", "/")
+        while norm_body.startswith("./"):
+            norm_body = norm_body[2:]
+        rel = rel_to_scope if norm_body.startswith(".claude/") else rel_to_rules
+        if matches_single_glob(rel, abs_path, body, scope_root=None):
+            matched = not is_neg
+    return matched
 
 
 def _walk_markdown_rules(
@@ -418,9 +429,12 @@ def discover_workspace(
                 if not _is_file_safe(cand):
                     continue
                 try:
-                    real = str(cand.resolve())
+                    resolved_cand = cand.resolve()
                 except OSError:
                     continue
+                if not resolved_cand.is_relative_to(anchor):
+                    continue
+                real = str(resolved_cand)
                 if real in native_realpaths or real in seen_ancestor_paths:
                     continue
                 if not _is_readable_file(cand):

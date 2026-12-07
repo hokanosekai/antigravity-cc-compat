@@ -93,20 +93,17 @@ def _resolve_tilde_target(
     return None
 
 
-def _expand_file(
-    current_file: Path,
+def _expand_text(
+    raw: str,
     *,
+    base_dir: Path,
     effective_root: Path | None,
     claude_root: Path,
     include_global: bool,
     max_depth: int,
     depth: int,
     active_stack: frozenset[Path],
-) -> str | None:
-    raw = _read_text_safe(current_file)
-    if raw is None:
-        return None
-
+) -> str:
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
     lines = text.split("\n")
     out_lines: list[str] = []
@@ -135,7 +132,7 @@ def _expand_file(
                 return f"[skipped out-of-scope import: {ref}]{trailing}"
             next_root: Path | None = claude_root
         else:
-            target = (current_file.parent / ref).resolve()
+            target = (base_dir / ref).resolve()
             if effective_root is not None and not target.is_relative_to(effective_root):
                 return f"[skipped out-of-scope import: {ref}]{trailing}"
             next_root = effective_root
@@ -189,6 +186,58 @@ def _expand_file(
         out_lines.append(_transform_outside_code_spans(line, _expand_segment))
 
     return "\n".join(out_lines)
+
+
+def _expand_file(
+    current_file: Path,
+    *,
+    effective_root: Path | None,
+    claude_root: Path,
+    include_global: bool,
+    max_depth: int,
+    depth: int,
+    active_stack: frozenset[Path],
+) -> str | None:
+    raw = _read_text_safe(current_file)
+    if raw is None:
+        return None
+    return _expand_text(
+        raw,
+        base_dir=current_file.parent,
+        effective_root=effective_root,
+        claude_root=claude_root,
+        include_global=include_global,
+        max_depth=max_depth,
+        depth=depth,
+        active_stack=active_stack,
+    )
+
+
+def expand_imports_text(
+    text: str,
+    *,
+    base_dir: Path,
+    allowed_root: Path | None,
+    claude_dir: Path,
+    include_global: bool,
+    max_depth: int = 5,
+    source_path: Path | None = None,
+) -> str:
+    """Recursively expand safe ``@path`` imports in ``text`` relative to ``base_dir``."""
+    resolved_base = base_dir.resolve()
+    effective_root = allowed_root.resolve() if allowed_root is not None else None
+    claude_root = claude_dir.resolve()
+    active_stack = frozenset({source_path.resolve()}) if source_path is not None else frozenset()
+    return _expand_text(
+        text,
+        base_dir=resolved_base,
+        effective_root=effective_root,
+        claude_root=claude_root,
+        include_global=include_global,
+        max_depth=max_depth,
+        depth=0,
+        active_stack=active_stack,
+    )
 
 
 def expand_imports(

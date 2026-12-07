@@ -334,3 +334,80 @@ def test_discover_workspace_dedup_worktree_git_file_and_cwd_ancestor(
     monkeypatch.setattr("claude_compat.discovery.tempfile.gettempdir", lambda: str(fake_tmp))
     tmp_res = discover_workspace([], cwd=str(fake_tmp), config=cfg)
     assert tmp_res.gated == ()
+
+
+def test_discover_ancestor_symlink_containment(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    (repo / "docs").mkdir()
+
+    outside_secret = tmp_path / "outside_secret.txt"
+    outside_secret.write_text("TOP SECRET\n", encoding="utf-8")
+
+    # Symlink escaping anchor must be rejected.
+    (repo / "CLAUDE.md").symlink_to(outside_secret)
+    (repo / ".claude" / "CLAUDE.md").symlink_to(outside_secret)
+
+    # Symlink staying inside anchor must still be allowed.
+    internal_target = repo / "docs" / "INSTRUCTIONS.md"
+    internal_target.write_text("# Internal Instructions\n", encoding="utf-8")
+    (repo / "CLAUDE.local.md").symlink_to(internal_target)
+
+    # AGENTS.md deduplication still holds.
+    sub = repo / "sub"
+    sub.mkdir()
+    agents = sub / "AGENTS.md"
+    agents.write_text("# Agents\n", encoding="utf-8")
+    (sub / "CLAUDE.md").symlink_to(agents)
+
+    cfg = _make_config(tmp_path)
+    res = discover_workspace([str(repo)], cwd=str(sub), config=cfg)
+
+    paths = [r.path for r in res.unconditional]
+    assert str(outside_secret.resolve()) not in paths
+    assert str(agents.resolve()) not in paths
+    assert paths == [str(internal_target.resolve())]
+
+
+def test_discover_mixed_claude_and_rules_relative_exclusions(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".claude" / "rules" / "drafts").mkdir(parents=True)
+
+    root_claude = repo / "CLAUDE.md"
+    root_claude.write_text("Root\n", encoding="utf-8")
+    dot_claude = repo / ".claude" / "CLAUDE.md"
+    dot_claude.write_text("Dot Claude\n", encoding="utf-8")
+
+    draft_drop = repo / ".claude" / "rules" / "drafts" / "drop.md"
+    draft_drop.write_text("Drop me\n", encoding="utf-8")
+    draft_keep = repo / ".claude" / "rules" / "drafts" / "keep.md"
+    draft_keep.write_text("Keep me\n", encoding="utf-8")
+    prod_rule = repo / ".claude" / "rules" / "prod.md"
+    prod_rule.write_text("Prod rule\n", encoding="utf-8")
+
+    # Mixed .claude/ and rules-relative exclusion patterns both apply.
+    cfg_mixed = _make_config(tmp_path, exclude_rules=(".claude/CLAUDE.md", "drafts/**"))
+    res_mixed = discover_workspace([str(repo)], cwd=str(repo), config=cfg_mixed)
+    mixed_paths = {r.path for r in res_mixed.unconditional}
+    assert mixed_paths == {str(root_claude.resolve()), str(prod_rule.resolve())}
+
+    # Ordered negation across mixed prefixes (last-match-wins).
+    cfg_neg1 = _make_config(
+        tmp_path,
+        exclude_rules=(".claude/rules/drafts/**", "!drafts/keep.md"),
+    )
+    res_neg1 = discover_workspace([str(repo)], cwd=str(repo), config=cfg_neg1)
+    neg1_paths = {r.path for r in res_neg1.unconditional}
+    assert str(draft_keep.resolve()) in neg1_paths
+    assert str(draft_drop.resolve()) not in neg1_paths
+
+    cfg_neg2 = _make_config(
+        tmp_path,
+        exclude_rules=("drafts/**", "!.claude/rules/drafts/keep.md"),
+    )
+    res_neg2 = discover_workspace([str(repo)], cwd=str(repo), config=cfg_neg2)
+    neg2_paths = {r.path for r in res_neg2.unconditional}
+    assert str(draft_keep.resolve()) in neg2_paths
+    assert str(draft_drop.resolve()) not in neg2_paths

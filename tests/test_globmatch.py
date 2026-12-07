@@ -87,3 +87,12 @@ def test_scope_root_abs_path_matching_rules():
     assert not matches_patterns("src/a.py", "/repo/src/a.py", [], Path("/repo"))
     assert not matches_patterns(None, None, ["!docs/**"], Path("/repo"))
     assert not matches_patterns(None, "/outside/a.py", ["!docs/**"], Path("/repo"))
+
+
+def test_malformed_char_class_does_not_raise_re_error():
+    assert compile_glob("[z-a]") == ()
+    assert len(compile_glob("{[z-a],*.py}")) == 1
+    assert matches_patterns("src/app.py", None, ["{[z-a],*.py}"], Path("/repo"))
+    assert matches_patterns("src/app.py", None, ["[z-a]", "*.py"], Path("/repo"))
+    assert not matches_patterns("src/app.py", None, ["[z-a]"], Path("/repo"))
+    assert matches_patterns("src/app.py", None, ["src/**", "![z-a]"], Path("/repo"))
