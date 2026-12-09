@@ -1,21 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="cc-compat logo">
-  <defs>
-    <linearGradient id="bg" x1="14" y1="14" x2="114" y2="114" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1E293B"/>
-      <stop offset="100%" stop-color="#0F172A"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="36" y1="38" x2="92" y2="90" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F97316"/>
-      <stop offset="100%" stop-color="#EA580C"/>
-    </linearGradient>
-  </defs>
-  <!-- ~11% margin (14px on 128px) with crisp outer ring for light & dark themes -->
-  <rect x="14" y="14" width="100" height="100" rx="22" fill="url(#bg)" stroke="#94A3B8" stroke-width="3"/>
-  <!-- Document / rule card outline -->
-  <path d="M38 36h34l18 18v38a4 4 0 0 1-4 4H38a4 4 0 0 1-4-4V40a4 4 0 0 1 4-4z" fill="none" stroke="#E2E8F0" stroke-width="4.5" stroke-linejoin="round"/>
-  <path d="M72 36v18h18" fill="none" stroke="#E2E8F0" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- High-contrast bridge / rule-gate chevrons -->
-  <path d="M46 68l9-9-9-9" fill="none" stroke="url(#accent)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M62 72h18" fill="none" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round"/>
-  <path d="M46 82h34" fill="none" stroke="#94A3B8" stroke-width="4" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Matte warm-charcoal badge -->
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#1C1B19" stroke="#33312E" stroke-width="2"/>
+
+  <!-- Back adapter layer in Claude terracotta -->
+  <rect x="44" y="28" width="52" height="62" rx="9" fill="#D97757"/>
+
+  <!-- Front CLAUDE.md rule sheet in warm off-white -->
+  <rect x="32" y="38" width="52" height="62" rx="9" fill="#F4F1EA" stroke="#1C1B19" stroke-width="3"/>
+
+  <!-- Crisp minimalist rule bars -->
+  <rect x="43" y="53" width="22" height="6" rx="3" fill="#D97757"/>
+  <rect x="43" y="66" width="30" height="5.5" rx="2.75" fill="#1C1B19"/>
+  <rect x="43" y="78" width="22" height="5.5" rx="2.75" fill="#1C1B19"/>
 </svg>
