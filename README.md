@@ -1,5 +1,7 @@
 # Claude Code Compatibility (`cc-compat`) for Antigravity
 
+[![Mentioned in Awesome Antigravity Plugins](https://img.shields.io/badge/Awesome-Antigravity%20Plugins-6366f1?logo=google&logoColor=white)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+
 `antigravity-cc-compat` is a zero-dependency Antigravity plugin that automatically bridges Claude Code project instructions (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, and `.claude/rules/**/*.md`) into Antigravity sessions with **lazy path-gated loading** and per-conversation deduplication.
 
 ## How It Works (Hybrid Lazy Path-Gated Loading)
